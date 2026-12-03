@@ -1,0 +1,23 @@
+# Основні залежності (точні версії, щоб на сервері стояло те саме, що й при розробці)
+fastapi==0.115.6
+starlette==0.41.3
+pydantic==2.10.4
+uvicorn==0.34.0
+httpx==0.28.1
+
+# Тести
+pytest==8.3.4
+
+# Транзитивні залежності теж фіксуємо (знімок pip freeze)
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+click==8.5.1
+h11==0.16.0
+httpcore==1.0.9
+idna==3.20
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pydantic_core==2.27.2
+typing_extensions==4.16.0
