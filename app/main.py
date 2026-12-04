@@ -4,11 +4,12 @@
 """
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.auth import require_api_key
 from app.config import settings
 from app.db import init_db
-from app.routers import service
+from app.routers import locations, service
 
 
 @asynccontextmanager
@@ -26,3 +27,8 @@ app = FastAPI(
 
 # Службові ендпоінти — публічні
 app.include_router(service.router)
+
+# Основні ендпоінти — лише з ключем. Залежність на рівні роутера гарантує,
+# що жоден ендпоінт не залишиться без перевірки.
+protected = [Depends(require_api_key)]
+app.include_router(locations.router, dependencies=protected)
