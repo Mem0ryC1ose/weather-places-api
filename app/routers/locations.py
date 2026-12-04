@@ -4,6 +4,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app import weather
 from app.auth import require_api_key
 from app.db import get_db, now_iso
 
@@ -23,8 +24,6 @@ class LocationCreate(BaseModel):
         # Одна координата без іншої не має сенсу
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("latitude and longitude must be given together")
-        if self.latitude is None:
-            raise ValueError("latitude and longitude are required")
         return self
 
 
@@ -84,13 +83,24 @@ def list_locations(key_id: int = Depends(require_api_key)):
 
 @router.post("/locations", status_code=status.HTTP_201_CREATED)
 def create_location(body: LocationCreate, key_id: int = Depends(require_api_key)):
-    """Додати місце з координатами."""
+    """Додати місце: за назвою (координати через геокодинг) або з координатами."""
+    latitude, longitude, country = body.latitude, body.longitude, body.country
+
+    if latitude is None:
+        # Координат нема — шукаємо місто в Open-Meteo Geocoding, беремо перший результат
+        results = weather.geocode(body.name, count=1)
+        if not results:
+            raise HTTPException(status_code=404, detail="Place not found")
+        latitude = results[0]["latitude"]
+        longitude = results[0]["longitude"]
+        country = country or results[0]["country"]
+
     now = now_iso()
     with get_db() as conn:
         cursor = conn.execute(
             "INSERT INTO locations (key_id, name, country, latitude, longitude, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (key_id, body.name, body.country, body.latitude, body.longitude, now, now),
+            (key_id, body.name, country, latitude, longitude, now, now),
         )
         row = get_owned_location(conn, key_id, cursor.lastrowid)
     return location_to_dict(row)
