@@ -28,6 +28,24 @@ class LocationCreate(BaseModel):
         return self
 
 
+class LocationUpdate(BaseModel):
+    """Часткове оновлення: передаються лише поля, які треба змінити."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be given together")
+        if not self.model_fields_set:
+            raise ValueError("nothing to update")
+        return self
+
+
 def location_to_dict(row: sqlite3.Row) -> dict:
     # key_id назовні не віддаємо — це внутрішня інформація
     return {
@@ -84,3 +102,30 @@ def get_location(location_id: int, key_id: int = Depends(require_api_key)):
     with get_db() as conn:
         row = get_owned_location(conn, key_id, location_id)
     return location_to_dict(row)
+
+
+@router.put("/locations/{location_id}")
+def update_location(location_id: int, body: LocationUpdate, key_id: int = Depends(require_api_key)):
+    """Змінити назву, країну та/або координати місця."""
+    with get_db() as conn:
+        old = get_owned_location(conn, key_id, location_id)
+        # Поля, яких нема в запиті, залишаємо як були
+        name = body.name if body.name is not None else old["name"]
+        country = body.country if "country" in body.model_fields_set else old["country"]
+        latitude = body.latitude if body.latitude is not None else old["latitude"]
+        longitude = body.longitude if body.longitude is not None else old["longitude"]
+        conn.execute(
+            "UPDATE locations SET name = ?, country = ?, latitude = ?, longitude = ?, updated_at = ? "
+            "WHERE id = ? AND key_id = ?",
+            (name, country, latitude, longitude, now_iso(), location_id, key_id),
+        )
+        row = get_owned_location(conn, key_id, location_id)
+    return location_to_dict(row)
+
+
+@router.delete("/locations/{location_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_location(location_id: int, key_id: int = Depends(require_api_key)):
+    """Видалити місце (його нотатки видаляються каскадно)."""
+    with get_db() as conn:
+        get_owned_location(conn, key_id, location_id)
+        conn.execute("DELETE FROM locations WHERE id = ? AND key_id = ?", (location_id, key_id))
