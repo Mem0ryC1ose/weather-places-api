@@ -4,12 +4,14 @@
 """
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.auth import require_api_key
 from app.config import settings
 from app.db import init_db
-from app.routers import locations, service
+from app.routers import locations, service, weather as weather_router
+from app.weather import ProviderUnavailable
 
 
 @asynccontextmanager
@@ -32,3 +34,10 @@ app.include_router(service.router)
 # що жоден ендпоінт не залишиться без перевірки.
 protected = [Depends(require_api_key)]
 app.include_router(locations.router, dependencies=protected)
+app.include_router(weather_router.router, dependencies=protected)
+
+
+@app.exception_handler(ProviderUnavailable)
+async def provider_unavailable_handler(request: Request, exc: ProviderUnavailable):
+    # Open-Meteo не відповів — чесно кажемо, що джерело недоступне
+    return JSONResponse(status_code=503, content={"detail": "Weather provider unavailable"})
