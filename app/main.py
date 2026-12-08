@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from app.auth import require_api_key
 from app.config import settings
 from app.db import init_db
-from app.routers import locations, service, weather as weather_router
+from app.routers import locations, notes, service, weather as weather_router
 from app.weather import ProviderUnavailable
 
 
@@ -35,6 +35,7 @@ app.include_router(service.router)
 protected = [Depends(require_api_key)]
 app.include_router(locations.router, dependencies=protected)
 app.include_router(weather_router.router, dependencies=protected)
+app.include_router(notes.router, dependencies=protected)
 
 
 @app.exception_handler(ProviderUnavailable)
