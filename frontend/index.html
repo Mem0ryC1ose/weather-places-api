@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Погода для моїх місць</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Погода для моїх місць</h1>
+    <form id="key-form" class="key-form">
+      <label for="api-key">API-ключ</label>
+      <input id="api-key" type="password" placeholder="вставте ключ X-API-Key" autocomplete="off">
+      <button type="submit">Зберегти</button>
+      <button type="button" id="key-clear" class="secondary">Очистити</button>
+    </form>
+  </header>
+
+  <div id="message" class="message hidden" role="status"></div>
+
+  <main class="layout">
+    <!-- Ліва колонка: місця -->
+    <section class="card" id="places-card">
+      <h2>Мої місця</h2>
+      <form id="search-form" class="row">
+        <input id="search-q" type="text" placeholder="Назва міста, напр. Львів" required>
+        <button type="submit">Знайти</button>
+      </form>
+      <ul id="search-results" class="list"></ul>
+
+      <ul id="places" class="list places"></ul>
+      <button id="compare-btn" class="secondary full">Порівняти вибрані</button>
+    </section>
+
+    <!-- Права колонка: деталі вибраного місця -->
+    <section class="card" id="details-card">
+      <p id="details-empty" class="muted">Виберіть місце зі списку ліворуч.</p>
+      <div id="details" class="hidden">
+        <h2 id="details-title"></h2>
+
+        <h3>Зараз</h3>
+        <div id="current" class="current"></div>
+
+        <h3>Прогноз</h3>
+        <form id="forecast-form" class="row">
+          <label for="forecast-days">Днів:</label>
+          <input id="forecast-days" type="number" min="1" max="16" value="3">
+          <button type="submit">Показати</button>
+        </form>
+        <div id="forecast"></div>
+
+        <h3>Історія</h3>
+        <form id="history-form" class="row">
+          <label for="history-start">З</label>
+          <input id="history-start" type="date" required>
+          <label for="history-end">по</label>
+          <input id="history-end" type="date" required>
+          <button type="submit">Показати</button>
+        </form>
+        <div id="history"></div>
+
+        <h3>Нотатки</h3>
+        <form id="note-form" class="row">
+          <input id="note-text" type="text" placeholder="Нова нотатка" required>
+          <button type="submit">Додати</button>
+        </form>
+        <ul id="notes" class="list"></ul>
+      </div>
+    </section>
+
+    <section class="card wide hidden" id="compare-card">
+      <h2>Порівняння</h2>
+      <div id="compare"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="version">Версія: …</span>
+    · <a id="docs-link" href="#" target="_blank" rel="noopener">Документація API</a>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
