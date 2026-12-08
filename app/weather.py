@@ -11,8 +11,10 @@ TIMEOUT_SECONDS = 5.0
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 CURRENT_FIELDS = "temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code"
+DAILY_FIELDS = "temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code"
 
 # Коди погоди WMO, які повертає Open-Meteo, -> опис українською
 WMO_CODES = {
@@ -95,3 +97,39 @@ def _parse_current(raw: dict) -> dict:
 def current(lat: float, lon: float) -> dict:
     params = {"latitude": lat, "longitude": lon, "current": CURRENT_FIELDS, "timezone": "auto"}
     return fetch(FORECAST_URL, params, _parse_current)
+
+
+# ---------- Прогноз та історія (щоденні дані) ----------
+
+def _parse_daily(raw: dict) -> dict:
+    """Open-Meteo віддає daily як окремі масиви по кожному полю;
+    перетворюємо їх у список об'єктів «один день = один об'єкт»."""
+    daily = raw["daily"]
+    days = []
+    for i, date in enumerate(daily["time"]):
+        code = daily["weather_code"][i]
+        days.append({
+            "date": date,
+            "temperature_2m_max": daily["temperature_2m_max"][i],
+            "temperature_2m_min": daily["temperature_2m_min"][i],
+            "precipitation_sum": daily["precipitation_sum"][i],
+            "weather_code": code,
+            "description": describe(code) if code is not None else None,
+        })
+    return {"daily": days, "units": raw.get("daily_units", {}), "timezone": raw.get("timezone")}
+
+
+def forecast(lat: float, lon: float, days: int) -> dict:
+    params = {
+        "latitude": lat, "longitude": lon, "daily": DAILY_FIELDS,
+        "timezone": "auto", "forecast_days": days,
+    }
+    return fetch(FORECAST_URL, params, _parse_daily)
+
+
+def history(lat: float, lon: float, start: str, end: str) -> dict:
+    params = {
+        "latitude": lat, "longitude": lon, "start_date": start, "end_date": end,
+        "daily": DAILY_FIELDS, "timezone": "auto",
+    }
+    return fetch(ARCHIVE_URL, params, _parse_daily)
