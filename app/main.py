@@ -5,6 +5,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth import require_api_key
@@ -29,8 +30,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Middleware: кожен запит записується в таблицю request_log
+# Middleware: останній доданий — зовнішній. CORS зовнішній, тому preflight-запити
+# OPTIONS обробляє одразу він: без ключа, без ліміту і без запису в лог.
 app.middleware("http")(log_requests)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["X-API-Key", "Content-Type"],
+    # Щоб JS фронтенду міг прочитати ці заголовки відповіді
+    expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After",
+                    "X-Data-Source", "X-Cached", "X-Stale"],
+)
 
 
 @app.exception_handler(ProviderUnavailable)
