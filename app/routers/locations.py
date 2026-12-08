@@ -88,7 +88,7 @@ def create_location(body: LocationCreate, key_id: int = Depends(require_api_key)
 
     if latitude is None:
         # Координат нема — шукаємо місто в Open-Meteo Geocoding, беремо перший результат
-        results = weather.geocode(body.name, count=1)
+        results, _cached, _stale = weather.geocode(body.name, count=1)
         if not results:
             raise HTTPException(status_code=404, detail="Place not found")
         latitude = results[0]["latitude"]

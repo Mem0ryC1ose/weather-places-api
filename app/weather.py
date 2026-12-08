@@ -1,10 +1,20 @@
-"""Клієнт Open-Meteo (зовнішнє джерело даних).
+"""Клієнт Open-Meteo (зовнішнє джерело даних) + кеш у SQLite.
 
-Open-Meteo безкоштовний і не потребує ключа.
-Якщо Open-Meteo не відповів (таймаут 5 с / помилка) -> ProviderUnavailable,
-а обробник у main.py перетворить це на відповідь 503.
+Open-Meteo безкоштовний і не потребує ключа. Щоб не смикати його на кожен
+запит і щоб пережити його недоступність, відповіді кешуються в таблиці
+weather_cache:
+  * кеш свіжий (молодший за TTL)        -> віддаємо з кешу, cached=true;
+  * кеш протух або відсутній            -> йдемо в Open-Meteo і оновлюємо кеш;
+  * Open-Meteo не відповів (таймаут 5 с / помилка):
+      є хоч якийсь кеш (навіть старий)  -> віддаємо його зі stale=true;
+      кешу нема                         -> ProviderUnavailable (роутер дасть 503).
 """
+import json
+import time
+
 import httpx
+
+from app.db import get_db
 
 SOURCE = "open-meteo"
 TIMEOUT_SECONDS = 5.0
@@ -12,6 +22,12 @@ TIMEOUT_SECONDS = 5.0
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+
+# Час життя кешу (секунди): поточна погода змінюється швидко, історія — ніколи
+TTL_CURRENT = 10 * 60
+TTL_FORECAST = 30 * 60
+TTL_HISTORY = 24 * 60 * 60
+TTL_GEOCODE = 24 * 60 * 60
 
 CURRENT_FIELDS = "temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code"
 DAILY_FIELDS = "temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code"
@@ -32,7 +48,7 @@ WMO_CODES = {
 
 
 class ProviderUnavailable(Exception):
-    """Open-Meteo недоступний."""
+    """Open-Meteo недоступний, і в кеші нічого нема."""
 
 
 def describe(code) -> str:
@@ -40,21 +56,55 @@ def describe(code) -> str:
 
 
 def _http_get(url: str, params: dict) -> dict:
-    """Один HTTP-запит до Open-Meteo."""
+    """Один HTTP-запит до Open-Meteo. У тестах цю функцію підміняють."""
     with httpx.Client(timeout=TIMEOUT_SECONDS) as client:
         response = client.get(url, params=params)
         response.raise_for_status()  # 4xx/5xx -> виняток httpx.HTTPStatusError
         return response.json()
 
 
-def fetch(url: str, params: dict, parse):
-    """Запит до Open-Meteo + перетворення відповіді функцією parse у наш формат."""
+def _read_cache(cache_key: str):
+    with get_db() as conn:
+        return conn.execute(
+            "SELECT payload, fetched_at FROM weather_cache WHERE cache_key = ?", (cache_key,)
+        ).fetchone()
+
+
+def _write_cache(cache_key: str, data) -> None:
+    with get_db() as conn:
+        # INSERT OR REPLACE: якщо запис із таким ключем є — перезаписуємо
+        conn.execute(
+            "INSERT OR REPLACE INTO weather_cache (cache_key, payload, fetched_at) VALUES (?, ?, ?)",
+            (cache_key, json.dumps(data, ensure_ascii=False), time.time()),
+        )
+
+
+def fetch_cached(cache_key: str, url: str, params: dict, ttl: int, parse):
+    """Отримати дані з кешу або з Open-Meteo.
+
+    parse — функція, що перетворює сиру відповідь Open-Meteo у наш формат.
+    Повертає (дані, cached, stale).
+    """
+    row = _read_cache(cache_key)
+    if row is not None and time.time() - row["fetched_at"] < ttl:
+        return json.loads(row["payload"]), True, False
+
     try:
-        return parse(_http_get(url, params))
+        data = parse(_http_get(url, params))
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         # HTTPError — таймаут/мережа/5xx; ValueError — не JSON;
         # KeyError/TypeError — Open-Meteo повернув неочікувану структуру
+        if row is not None:
+            return json.loads(row["payload"]), True, True
         raise ProviderUnavailable()
+
+    _write_cache(cache_key, data)
+    return data, False, False
+
+
+def _coords(lat: float, lon: float) -> str:
+    # Округлюємо до 4 знаків (~10 м), щоб однакові місця мали однаковий ключ кешу
+    return f"{lat:.4f},{lon:.4f}"
 
 
 # ---------- Геокодинг: назва міста -> координати ----------
@@ -73,9 +123,10 @@ def _parse_geocode(raw: dict) -> list[dict]:
     ]
 
 
-def geocode(query: str, count: int = 5) -> list[dict]:
+def geocode(query: str, count: int = 5):
     params = {"name": query, "count": count, "language": "uk", "format": "json"}
-    return fetch(GEOCODE_URL, params, _parse_geocode)
+    cache_key = f"geocode:{query.strip().lower()}:{count}"
+    return fetch_cached(cache_key, GEOCODE_URL, params, TTL_GEOCODE, _parse_geocode)
 
 
 # ---------- Поточна погода ----------
@@ -94,9 +145,10 @@ def _parse_current(raw: dict) -> dict:
     }
 
 
-def current(lat: float, lon: float) -> dict:
+def current(lat: float, lon: float):
     params = {"latitude": lat, "longitude": lon, "current": CURRENT_FIELDS, "timezone": "auto"}
-    return fetch(FORECAST_URL, params, _parse_current)
+    cache_key = f"current:{_coords(lat, lon)}"
+    return fetch_cached(cache_key, FORECAST_URL, params, TTL_CURRENT, _parse_current)
 
 
 # ---------- Прогноз та історія (щоденні дані) ----------
@@ -119,17 +171,19 @@ def _parse_daily(raw: dict) -> dict:
     return {"daily": days, "units": raw.get("daily_units", {}), "timezone": raw.get("timezone")}
 
 
-def forecast(lat: float, lon: float, days: int) -> dict:
+def forecast(lat: float, lon: float, days: int):
     params = {
         "latitude": lat, "longitude": lon, "daily": DAILY_FIELDS,
         "timezone": "auto", "forecast_days": days,
     }
-    return fetch(FORECAST_URL, params, _parse_daily)
+    cache_key = f"forecast:{_coords(lat, lon)}:{days}"
+    return fetch_cached(cache_key, FORECAST_URL, params, TTL_FORECAST, _parse_daily)
 
 
-def history(lat: float, lon: float, start: str, end: str) -> dict:
+def history(lat: float, lon: float, start: str, end: str):
     params = {
         "latitude": lat, "longitude": lon, "start_date": start, "end_date": end,
         "daily": DAILY_FIELDS, "timezone": "auto",
     }
-    return fetch(ARCHIVE_URL, params, _parse_daily)
+    cache_key = f"history:{_coords(lat, lon)}:{start}:{end}"
+    return fetch_cached(cache_key, ARCHIVE_URL, params, TTL_HISTORY, _parse_daily)
