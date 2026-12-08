@@ -6,9 +6,11 @@
 import hashlib
 import secrets
 
-from fastapi import HTTPException, Request, Security
+from fastapi import HTTPException, Request, Response, Security
 from fastapi.security import APIKeyHeader
 
+from app import ratelimit
+from app.config import settings
 from app.db import get_db, now_iso
 
 # APIKeyHeader додає кнопку "Authorize" у Swagger (/docs).
@@ -43,18 +45,36 @@ def find_key_id(plain_key: str) -> int | None:
 
 def require_api_key(
     request: Request,
+    response: Response,
     api_key: str | None = Security(api_key_header),
 ) -> int:
     """Залежність FastAPI: пускає далі лише запити з правильним ключем.
 
     1) немає ключа / ключ неправильний -> 401;
-    2) інакше повертає key_id, за яким роутери фільтрують дані.
+    2) ключ правильний, але перевищено ліміт -> 429;
+    3) інакше повертає key_id, за яким роутери фільтрують дані.
     """
     key_id = find_key_id(api_key) if api_key else None
     if key_id is None:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
-    # Запам'ятовуємо ключ у стані запиту, щоб знати, хто робить запит
+    # Запам'ятовуємо ключ у стані запиту — його прочитає middleware логування
     request.state.key_id = key_id
 
+    limit = settings.rate_limit_per_min
+    allowed, remaining, retry_after = ratelimit.hit(key_id, limit)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded",
+            headers={
+                "Retry-After": str(retry_after),
+                "X-RateLimit-Limit": str(limit),
+                "X-RateLimit-Remaining": "0",
+            },
+        )
+
+    # Ці заголовки FastAPI додасть до успішної відповіді
+    response.headers["X-RateLimit-Limit"] = str(limit)
+    response.headers["X-RateLimit-Remaining"] = str(remaining)
     return key_id
