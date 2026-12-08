@@ -1,0 +1,20 @@
+# systemd-сервіс для Weather Places API
+# Копіюємо в /etc/systemd/system/weather-api.service
+# sudo systemctl daemon-reload && sudo systemctl enable --now weather-api
+
+[Unit]
+Description=Weather Places API (FastAPI + uvicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=weatherapi
+Group=weatherapi
+WorkingDirectory=/opt/weather-api
+EnvironmentFile=/etc/weather-api.env
+ExecStart=/opt/weather-api/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
