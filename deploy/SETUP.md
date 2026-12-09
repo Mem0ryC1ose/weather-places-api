@@ -62,19 +62,25 @@ curl http://127.0.0.1:8000/health
 
 ## 8. Nginx для піддомену api.
 
-```bash
-sudo cp /opt/weather-api/deploy/nginx-api.conf /etc/nginx/sites-available/weather-api
-```
-
-Сертифіката ще немає, тому nginx не запуститься з блоком 443.
-Спочатку тимчасово закоментуйте весь другий `server { ... }` (той, що на 443):
+Конфіг називаємо так само, як конфіг основного сайту (лаба 4), тільки з `api.` на початку:
 
 ```bash
-sudo nano /etc/nginx/sites-available/weather-api
-sudo ln -s /etc/nginx/sites-available/weather-api /etc/nginx/sites-enabled/
+DOMAIN=ostap-hnativ.politechlinux.webuniverseua.com
+cd /etc/nginx/sites-available
+sudo cp /opt/weather-api/deploy/nginx-api.conf api.$DOMAIN.conf
+sudo nano api.$DOMAIN.conf
+sudo ln -s /etc/nginx/sites-available/api.$DOMAIN.conf /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl reload nginx
 ```
+
+Блок 443 одразу посилається на сертифікат основного домену, який уже є з лаби 4, тому
+`nginx -t` проходить. Але поки сертифікат не розширено (крок 9), `curl https://api.…`
+видає `SSL: no alternative certificate subject name matches target host name`.
+
+Якщо `nginx -t` пише `could not build server_names_hash, you should increase server_names_hash_bucket_size: 64`,
+то в `/etc/nginx/nginx.conf` замінити рядок `# server_names_hash_bucket_size 64;`
+на `server_names_hash_bucket_size 128;` (у нас так і було — імена задовгі).
 
 ## 9. Сертифікат Let's Encrypt: розширюємо наявний (webroot)
 
@@ -91,17 +97,15 @@ sudo certbot certificates
 Сертифікат лежить у тій самій теці `/etc/letsencrypt/live/ostap-hnativ.politechlinux.webuniverseua.com/`,
 на неї й посилається `nginx-api.conf`.
 
-Після успіху розкоментуйте блок 443 і перезавантажте nginx:
+Після успіху перезавантажуємо nginx, щоб він підхопив новий сертифікат, і перевіряємо автооновлення:
 
 ```bash
-sudo nano /etc/nginx/sites-available/weather-api
 sudo nginx -t
 sudo systemctl reload nginx
 curl -i https://api.ostap-hnativ.politechlinux.webuniverseua.com/version
+sudo certbot renew --dry-run
 ```
 
-Якщо `nginx -t` скаржиться на `server_names_hash_bucket_size`, у `/etc/nginx/nginx.conf`
-в блоці `http` треба встановити `server_names_hash_bucket_size 128;`.
 
 ## 10. Створення API-ключа
 
@@ -122,24 +126,19 @@ curl -H "X-API-Key: <ключ>" https://api.ostap-hnativ.politechlinux.webuniver
 
 ## 11. Фронтенд на основному домені (/app/)
 
-```bash
-sudo cp /opt/weather-api/deploy/nginx-app-location.conf /etc/nginx/snippets/weather-app.conf
-```
-
-Відкрити конфіг основного сайту і всередину блоку `server`, що слухає `443` для
-`ostap-hnativ.politechlinux.webuniverseua.com`, додати рядок:
-
-```nginx
-include snippets/weather-app.conf;
-```
+Nginx основного сайту віддає файли з `/var/www/html`, тому сторінку просто копіюємо туди
+(сторінка лаби 4 на `/` залишається):
 
 ```bash
-sudo nano /etc/nginx/sites-available/ostap-hnativ.politechlinux.webuniverseua.com.conf
-sudo nginx -t
-sudo systemctl reload nginx
+sudo mkdir /var/www/html/app
+sudo cp /opt/weather-api/frontend/* /var/www/html/app/
+curl -I https://ostap-hnativ.politechlinux.webuniverseua.com/app/
 ```
 
 Сайт: https://ostap-hnativ.politechlinux.webuniverseua.com/app/
+
+Сторінка відкривається з основного домену, а дані бере з `api.` — тому в API увімкнено CORS
+(`CORS_ORIGINS` у `/etc/weather-api.env`).
 
 ## 12. Перше оновлення через deploy.sh
 
