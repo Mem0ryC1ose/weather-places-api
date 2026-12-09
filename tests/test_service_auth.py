@@ -107,3 +107,9 @@ def test_cors_preflight_without_key(client, monkeypatch):
     # preflight не пишеться в лог і не з'їдає ліміт
     with get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM request_log").fetchone()[0] == 0
+
+
+def test_about_public(client):
+    r = client.get("/about")
+    assert r.status_code == 200
+    assert r.json()["group"] == "КІСК-12"

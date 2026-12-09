@@ -28,6 +28,12 @@ def version():
     return get_version_info()
 
 
+@router.get("/about")
+def about():
+    """Автор сервісу: ім'я та група."""
+    return {"name": "Гнатів Остап", "group": "КІСК-12", "project": "Weather Places API"}
+
+
 @router.get("/endpoints")
 def endpoints(request: Request):
     """Карта ендпоінтів: генерується автоматично з маршрутів застосунку."""
