@@ -69,6 +69,7 @@ sudo -u weatherapi DB_PATH=/var/lib/weather-api/app.db .venv/bin/python -m scrip
 |---|---|---|
 | GET | `/health` | перевірка, що сервіс працює |
 | GET | `/version` | версія застосунку і хеш git-коміту |
+| GET | `/about` | автор сервісу: ім'я та група |
 | GET | `/endpoints` | список усіх ендпоінтів |
 | GET | `/docs` | Swagger UI |
 
